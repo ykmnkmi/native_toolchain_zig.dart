@@ -36,7 +36,7 @@ class CImportDemo {
       points[0] = cimport_point_make(1, 1);
       points[1] = cimport_point_make(2, 3);
 
-      var callback = NativeCallable<FoldCallback>.isolateGroupBound(
+      var callback = NativeCallable<FoldCallback>.isolateLocal(
         (CImportPoint point, Pointer<Void> _) => point.x + point.y,
         exceptionalReturn: 0,
       );

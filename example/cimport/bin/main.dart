@@ -22,7 +22,7 @@ Future<void> main() async {
     points[1] = cimport_point_make(2, 3);
     stdout.writeln('sum points      = ${cimport_sum_points(points, 2)}');
 
-    var foldCallback = NativeCallable<FoldCallback>.isolateGroupBound(
+    var foldCallback = NativeCallable<FoldCallback>.isolateLocal(
       (CImportPoint point, Pointer<Void> _) => point.x + point.y,
       exceptionalReturn: 0,
     );
