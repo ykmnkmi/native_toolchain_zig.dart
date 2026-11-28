@@ -1,2 +1,14 @@
-.github
+.github/
+.dart_tool/
+.vscode/
+.zig-cache/
+build/
+zig-out/
+pubspec.lock
+.zigchain_cimport.zig
+.zigchain_cimport_source.c
+.zigchain_probe_*.zig
+.zigchain_probe_*.zig.zon
+.zigchain_imports_*.zig
+.zigchain_imports_*.zig.zon
 example/zig_*
