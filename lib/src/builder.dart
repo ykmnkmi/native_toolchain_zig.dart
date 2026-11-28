@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:code_assets/code_assets.dart';
 import 'package:hooks/hooks.dart';
 import 'package:logging/logging.dart';
+import 'package:meta/meta.dart';
 import 'package:native_toolchain_zig/src/code_config_mapping.dart';
 import 'package:native_toolchain_zig/src/target.dart';
 import 'package:native_toolchain_zig/src/utils.dart' as utils;
@@ -149,7 +150,7 @@ class ZigBuilder implements Builder {
     }
 
     String libName = libraryName ?? packageName;
-    Uri libPath = _locateLibrary(input.outputDirectory, libName, target);
+    Uri libPath = locateLibrary(input.outputDirectory, libName, target);
 
     output.dependencies.add(buildZig.uri);
 
@@ -157,45 +158,9 @@ class ZigBuilder implements Builder {
 
     if (buildZigZon.existsSync()) {
       output.dependencies.add(buildZigZon.uri);
-
-      // To compile itself.
-      // TODO(build.zig.zon): write ZON parser in Dart.
-      if (packageName != 'native_toolchain_zig') {
-        // Validate?
-        Object? zon = parseZon(buildZigZon.readAsStringSync());
-
-        if (zon case {'paths': List<Object?> zonPaths}) {
-          for (Object? entry in zonPaths) {
-            if (entry is! String) {
-              continue;
-            }
-
-            // build.zig and build.zig.zon are already tracked above.
-            if (entry == 'build.zig' || entry == 'build.zig.zon') {
-              continue;
-            }
-
-            String fullPath = path.join(zigDirectory, entry);
-            FileSystemEntityType type = FileSystemEntity.typeSync(fullPath);
-
-            if (type == FileSystemEntityType.file) {
-              output.dependencies.add(Uri.file(fullPath));
-            } else if (type == FileSystemEntityType.directory) {
-              Directory directory = Directory(fullPath);
-
-              List<FileSystemEntity> entities = directory.listSync(
-                recursive: true,
-              );
-
-              for (FileSystemEntity entity in entities) {
-                if (entity is File || entity is Directory) {
-                  output.dependencies.add(entity.uri);
-                }
-              }
-            }
-          }
-        }
-      }
+      output.dependencies.addAll(
+        collectZonDependencies(zigDirectory, buildZigZon),
+      );
     }
 
     for (AssetRouting routing in assetRouting) {
@@ -214,7 +179,9 @@ class ZigBuilder implements Builder {
   }
 }
 
-Uri _locateLibrary(Uri outputDir, String libName, Target target) {
+/// Locates the compiled library artifact in [outputDir] for [target].
+@visibleForTesting
+Uri locateLibrary(Uri outputDir, String libName, Target target) {
   String fileName = target.libraryFileName(libName);
 
   List<Uri> searchPaths = <Uri>[
@@ -223,14 +190,14 @@ Uri _locateLibrary(Uri outputDir, String libName, Target target) {
     outputDir.resolve(fileName),
   ];
 
-  for (Uri path in searchPaths) {
-    if (File.fromUri(path).existsSync()) {
-      return path;
+  for (Uri searchPath in searchPaths) {
+    if (File.fromUri(searchPath).existsSync()) {
+      return searchPath;
     }
   }
 
   String paths = searchPaths
-      .map<String>((path) => '  - ${path.toFilePath()}')
+      .map<String>((searchPath) => '  - ${searchPath.toFilePath()}')
       .join('\n');
 
   throw BuildError(
@@ -238,4 +205,50 @@ Uri _locateLibrary(Uri outputDir, String libName, Target target) {
         'Built library not found. Searched:\n$paths\n'
         'Verify library name matches build.zig.',
   );
+}
+
+/// Collects file and directory URIs declared in [buildZigZon]'s `paths` field.
+///
+/// Excludes `build.zig` and `build.zig.zon`, which are tracked separately.
+@visibleForTesting
+List<Uri> collectZonDependencies(String zigDirectory, File buildZigZon) {
+  List<Uri> dependencies = <Uri>[];
+  Object? zon = parseZon(buildZigZon.readAsStringSync());
+
+  if (zon case {'paths': List<Object?> zonPaths}) {
+    String buildZigPath = path.normalize(path.join(zigDirectory, 'build.zig'));
+    String buildZigZonPath = path.normalize(buildZigZon.path);
+
+    for (Object? entry in zonPaths) {
+      if (entry is! String) {
+        continue;
+      }
+
+      String fullPath = path.normalize(path.join(zigDirectory, entry));
+
+      // build.zig and build.zig.zon are already tracked separately.
+      if (fullPath == buildZigPath || fullPath == buildZigZonPath) {
+        continue;
+      }
+
+      FileSystemEntityType type = FileSystemEntity.typeSync(fullPath);
+
+      if (type == FileSystemEntityType.file) {
+        dependencies.add(Uri.file(fullPath));
+      } else if (type == FileSystemEntityType.directory) {
+        Directory directory = Directory(fullPath);
+        dependencies.add(directory.uri);
+
+        List<FileSystemEntity> entities = directory.listSync(recursive: true);
+
+        for (FileSystemEntity entity in entities) {
+          if (entity is File || entity is Directory) {
+            dependencies.add(entity.uri);
+          }
+        }
+      }
+    }
+  }
+
+  return dependencies;
 }
