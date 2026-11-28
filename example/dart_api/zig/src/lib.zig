@@ -1,8 +1,6 @@
 const std = @import("std");
 
-const c = @cImport({
-    @cInclude("dart_api_dl.h");
-});
+const c = @import("c");
 
 const Illegal_Port: c.Dart_Port_DL = 0;
 const allocator: std.mem.Allocator = std.heap.c_allocator;
