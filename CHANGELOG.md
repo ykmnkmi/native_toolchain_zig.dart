@@ -1,3 +1,32 @@
+## 0.4.0
+
+### Breaking changes
+
+- Raise minimum Dart SDK constraint to `^3.14.0` and `code_assets` to `^2.2.0`.
+
+### Changes
+
+- Support Zig 0.17.1 alongside Zig 0.15.2 and 0.16.0:
+  - Pass `ZIG_GLOBAL_CACHE_DIR` via environment instead of the removed
+    `--global-cache-dir` flag.
+  - Add Zig 0.17 stdlib compatibility shims to the bindings extractor.
+  - Resolve `b.addTranslateC` and build-graph module imports (`@import("c")`)
+    during binding generation.
+  - Migrate the `cimport` and `dart_api` examples to `b.addTranslateC` and use
+    `NativeCallable.isolateLocal` for synchronous callbacks.
+- Fix static library filenames and extensions in `Target` (`.lib` on Windows,
+  `.a` on Unix for `StaticLinking`).
+- Expand supported target triples in `Target` (Android `riscv64`, Linux
+  `ia32`/`riscv32`/`riscv64`, Windows `arm64`/`ia32`, and iOS `x64` simulator).
+- Track Zig source directories themselves in `build.zig.zon` dependencies and
+  remove the `native_toolchain_zig` package-name skip in `ZigBuilder`.
+- Resolve the Zig toolchain via a single `zig env` invocation instead of
+  repeated `zig version` calls.
+- Fix a `LazyPath.getPath` panic on generated build paths in the libc probe on
+  Zig 0.15 and 0.16.
+- Exclude local build outputs (`zig-out/`, `.zig-cache/`, etc.) in `.pubignore`.
+- Bump `test` dev dependency to `^1.33.0`.
+
 ## 0.3.0
 
 ### Breaking changes

@@ -6,8 +6,8 @@ bindings — no hand-written `@Native` annotations needed.
 
 ## Prerequisites
 
-- Dart SDK ^3.13.0
-- Zig 0.15.2 or 0.16.0 installed and available on `PATH`
+- Dart SDK ^3.14.0
+- Zig 0.15.2, 0.16.0, or 0.17.1 installed and available on `PATH`
 
 ## Generating Bindings
 

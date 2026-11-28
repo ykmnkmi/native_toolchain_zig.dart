@@ -14,7 +14,7 @@ C header for your exported Zig functions.
 
 ### Prerequisites
 
-- Dart SDK **3.13.0 or later**, within the Dart 3 release series.
+- Dart SDK **3.14.0 or later**, within the Dart 3 release series.
 - [Zig][zig_download] installed and available as `zig` on `PATH`.
   CI covers **Zig 0.15.2, 0.16.0, and 0.17.1**.
 
