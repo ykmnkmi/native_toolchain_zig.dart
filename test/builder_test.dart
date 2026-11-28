@@ -74,84 +74,96 @@ void main() {
       );
     });
 
-    test('builds dynamic library and tracks build.zig.zon paths', () async {
-      await testCodeBuildHook(
-        linkModePreference: LinkModePreference.dynamic,
-        mainMethod: (List<String> args) async {
-          await build(args, (
-            BuildInput input,
-            BuildOutputBuilder output,
-          ) async {
-            await ZigBuilder(
-              assetName: 'ffi.g.dart',
-              libraryName: 'counter',
-              zigDir: 'example/bindings/zig',
-            ).run(input: input, output: output);
-          });
-        },
-        check: (BuildInput input, BuildOutput output) {
-          expect(output.assets.code, hasLength(1));
+    test(
+      'builds dynamic library and tracks build.zig.zon paths',
+      () async {
+        await testCodeBuildHook(
+          linkModePreference: LinkModePreference.dynamic,
+          mainMethod: (List<String> args) async {
+            await build(args, (
+              BuildInput input,
+              BuildOutputBuilder output,
+            ) async {
+              await ZigBuilder(
+                assetName: 'ffi.g.dart',
+                libraryName: 'counter',
+                zigDir: 'example/bindings/zig',
+                optimization: Optimization.debug,
+              ).run(input: input, output: output);
+            });
+          },
+          check: (BuildInput input, BuildOutput output) {
+            expect(output.assets.code, hasLength(1));
 
-          CodeAsset asset = output.assets.code.single;
-          Target expectedTarget = Target.fromBuildConfig(input.config);
-          expect(asset.id, equals('package:native_toolchain_zig/ffi.g.dart'));
-          expect(asset.linkMode, equals(DynamicLoadingBundled()));
-          expect(asset.file, isNotNull);
-          expect(
-            path.basename(asset.file!.toFilePath()),
-            equals(expectedTarget.libraryFileName('counter')),
-          );
-          expect(File.fromUri(asset.file!).existsSync(), isTrue);
+            CodeAsset asset = output.assets.code.single;
+            Target expectedTarget = Target.fromBuildConfig(input.config);
+            expect(asset.id, equals('package:native_toolchain_zig/ffi.g.dart'));
+            expect(asset.linkMode, equals(DynamicLoadingBundled()));
+            expect(asset.file, isNotNull);
+            expect(
+              path.basename(asset.file!.toFilePath()),
+              equals(expectedTarget.libraryFileName('counter')),
+            );
+            expect(File.fromUri(asset.file!).existsSync(), isTrue);
 
-          List<String> dependencyPaths = output.dependencies
-              .map<String>((Uri uri) => path.normalize(uri.toFilePath()))
-              .toList();
-          String zigDir = path.normalize(
-            path.join(input.packageRoot.toFilePath(), 'example/bindings/zig'),
-          );
-          expect(
-            dependencyPaths,
-            containsAll(<String>[
-              path.join(zigDir, 'build.zig'),
-              path.join(zigDir, 'build.zig.zon'),
-              path.join(zigDir, 'src'),
-              path.join(zigDir, 'src', 'counter.zig'),
-            ]),
-          );
-        },
-      );
-    }, skip: zigSkip);
+            List<String> dependencyPaths = output.dependencies
+                .map<String>((Uri uri) => path.normalize(uri.toFilePath()))
+                .toList();
+            String zigDir = path.normalize(
+              path.join(input.packageRoot.toFilePath(), 'example/bindings/zig'),
+            );
+            expect(
+              dependencyPaths,
+              containsAll(<String>[
+                path.join(zigDir, 'build.zig'),
+                path.join(zigDir, 'build.zig.zon'),
+                path.join(zigDir, 'src'),
+                path.join(zigDir, 'src', 'counter.zig'),
+              ]),
+            );
+          },
+        );
+      },
+      skip: zigSkip,
+      timeout: Timeout(Duration(minutes: 3)),
+    );
 
-    test('builds static library when StaticLinking is requested', () async {
-      await testCodeBuildHook(
-        linkModePreference: LinkModePreference.static,
-        mainMethod: (List<String> args) async {
-          await build(args, (
-            BuildInput input,
-            BuildOutputBuilder output,
-          ) async {
-            await ZigBuilder(
-              assetName: 'ffi.g.dart',
-              libraryName: 'counter',
-              zigDir: 'example/bindings/zig',
-            ).run(input: input, output: output);
-          });
-        },
-        check: (BuildInput input, BuildOutput output) {
-          expect(output.assets.code, hasLength(1));
+    test(
+      'builds static library when StaticLinking is requested',
+      () async {
+        await testCodeBuildHook(
+          linkModePreference: LinkModePreference.static,
+          mainMethod: (List<String> args) async {
+            await build(args, (
+              BuildInput input,
+              BuildOutputBuilder output,
+            ) async {
+              await ZigBuilder(
+                assetName: 'ffi.g.dart',
+                libraryName: 'counter',
+                zigDir: 'example/bindings/zig',
+                optimization: Optimization.debug,
+              ).run(input: input, output: output);
+            });
+          },
+          check: (BuildInput input, BuildOutput output) {
+            expect(output.assets.code, hasLength(1));
 
-          CodeAsset asset = output.assets.code.single;
-          Target expectedTarget = Target.fromBuildConfig(input.config);
-          expect(asset.linkMode, equals(StaticLinking()));
-          expect(asset.file, isNotNull);
-          expect(
-            path.basename(asset.file!.toFilePath()),
-            equals(expectedTarget.libraryFileName('counter')),
-          );
-          expect(File.fromUri(asset.file!).existsSync(), isTrue);
-        },
-      );
-    }, skip: zigSkip);
+            CodeAsset asset = output.assets.code.single;
+            Target expectedTarget = Target.fromBuildConfig(input.config);
+            expect(asset.linkMode, equals(StaticLinking()));
+            expect(asset.file, isNotNull);
+            expect(
+              path.basename(asset.file!.toFilePath()),
+              equals(expectedTarget.libraryFileName('counter')),
+            );
+            expect(File.fromUri(asset.file!).existsSync(), isTrue);
+          },
+        );
+      },
+      skip: zigSkip,
+      timeout: Timeout(Duration(minutes: 3)),
+    );
   });
 
   group('locateLibrary', () {

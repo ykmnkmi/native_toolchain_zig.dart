@@ -109,6 +109,10 @@ class ZigBuilder implements Builder {
     logger.info('Building for ${target.triple} ($optimization).');
 
     String prefixPath = input.outputDirectory.toFilePath();
+    String globalCacheDir = path.join(
+      input.outputDirectoryShared.toFilePath(),
+      '.zig-cache-global',
+    );
 
     List<String> arguments = <String>[
       'build',
@@ -118,8 +122,6 @@ class ZigBuilder implements Builder {
       prefixPath,
       '--cache-dir',
       path.join(prefixPath, '.zig-cache'),
-      '--global-cache-dir',
-      path.join(input.outputDirectoryShared.toFilePath(), '.zig-cache-global'),
     ];
 
     arguments
@@ -129,6 +131,11 @@ class ZigBuilder implements Builder {
     ProcessResult result = await utils.run(
       arguments,
       workingDirectory: zigDirectory,
+      environment: <String, String>{
+        ...Platform.environment,
+        'ZIG_GLOBAL_CACHE_DIR':
+            Platform.environment['ZIG_GLOBAL_CACHE_DIR'] ?? globalCacheDir,
+      },
       logger: logger,
     );
 
