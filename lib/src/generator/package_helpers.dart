@@ -2,9 +2,18 @@
 
 part of '../bindings_generator.dart';
 
-Future<String> _helperScriptPath() async {
-  final zigVersion = await _zigVersion();
-  final helperName = _isAtLeastZigVersion(zigVersion, 0, 16, 0)
+Future<ZigInstallation> _resolveZigForBindings() async {
+  final zig = await const ZigToolchainResolver().resolve();
+  if (zig == null) {
+    throw const ProcessException('zig', <String>[
+      'env',
+    ], 'Zig is not installed or not in PATH.');
+  }
+  return zig;
+}
+
+Future<String> _helperScriptPath(ZigInstallation zig) async {
+  final helperName = (zig.version?.isAtLeast(0, 16, 0) ?? false)
       ? 'dump_016.zig'
       : 'dump_015.zig';
 
@@ -19,30 +28,6 @@ Future<String> _helperScriptPath() async {
   }
 
   return path.fromUri(helperUri);
-}
-
-Future<String> _zigVersion() async {
-  return (await _runProcess('zig', ['version'])).trim();
-}
-
-bool _isAtLeastZigVersion(String version, int major, int minor, int patch) {
-  final parts = version.split('.');
-  if (parts.length < 3) {
-    return false;
-  }
-
-  final currentMajor = int.tryParse(parts[0]) ?? 0;
-  final currentMinor = int.tryParse(parts[1]) ?? 0;
-  final currentPatch = int.tryParse(parts[2].split('-').first) ?? 0;
-
-  if (currentMajor != major) {
-    return currentMajor > major;
-  }
-  if (currentMinor != minor) {
-    return currentMinor > minor;
-  }
-
-  return currentPatch >= patch;
 }
 
 Directory _resolveZigDirectory(ZigBindingsOptions options) {
@@ -190,6 +175,7 @@ bool _hasNamedModuleImports(Directory zigDirectory) {
 Future<_ResolvedModuleImports> _resolveBuildModuleImports(
   Directory zigDirectory,
   File rootSourceFile, {
+  String zigExecutable = 'zig',
   String? target,
   String? sysroot,
 }) async {
@@ -236,7 +222,7 @@ Future<_ResolvedModuleImports> _resolveBuildModuleImports(
       if (sysroot != null) ...['--sysroot', sysroot],
     ];
     final result = await Process.run(
-      'zig',
+      zigExecutable,
       arguments,
       workingDirectory: zigDirectory.path,
     );
@@ -290,6 +276,7 @@ Future<_ResolvedModuleImports> _resolveBuildModuleImports(
 Future<bool> _detectLinkLibc(
   Directory zigDirectory,
   File rootSourceFile, {
+  String zigExecutable = 'zig',
   String? target,
   String? sysroot,
 }) async {
@@ -331,7 +318,7 @@ Future<bool> _detectLinkLibc(
       if (sysroot != null) ...['--sysroot', sysroot],
     ];
     final result = await Process.run(
-      'zig',
+      zigExecutable,
       arguments,
       workingDirectory: zigDirectory.path,
     );
@@ -342,10 +329,10 @@ Future<bool> _detectLinkLibc(
         .toSet();
     if (values.length != 1) {
       throw ProcessException(
-        'zig',
+        zigExecutable,
         arguments,
         'Could not determine libc configuration. Use --link-libc or '
-            '--no-link-libc to select it explicitly.\n$diagnostics',
+        '--no-link-libc to select it explicitly.\n$diagnostics',
         result.exitCode,
       );
     }

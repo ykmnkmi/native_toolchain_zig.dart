@@ -2,43 +2,29 @@ import 'dart:io';
 
 import 'package:hooks/hooks.dart';
 import 'package:logging/logging.dart';
+import 'package:native_toolchain_zig/src/toolchain.dart';
 import 'package:path/path.dart' as path;
 
+const ZigToolchainResolver _defaultResolver = ZigToolchainResolver();
+
 /// Checks if Zig is installed and available in PATH.
-Future<bool> isInstalled() async {
-  return await version() != null;
+Future<bool> isInstalled({ZigToolchainResolver? resolver}) async {
+  return await (resolver ?? _defaultResolver).resolve() != null;
 }
 
 /// Returns the installed Zig version, or `null` if not installed.
-Future<String?> version() async {
-  try {
-    ProcessResult result = await Process.run('zig', <String>['version']);
-
-    if (result.exitCode == 0) {
-      return (result.stdout as String).trim();
-    }
-  } on ProcessException {
-    // Not installed.
-  }
-
-  return null;
+Future<String?> version({ZigToolchainResolver? resolver}) async {
+  return (await (resolver ?? _defaultResolver).resolve())?.rawVersion;
 }
 
 /// Validates that Zig is installed.
 ///
 /// Throws [BuildError] if Zig is not found.
-Future<void> ensureInstalled({Logger? logger}) async {
-  String? installedVersion = await version();
-
-  if (installedVersion == null) {
-    throw BuildError(
-      message:
-          'Zig is not installed or not in PATH.\n'
-          'Install Zig from https://ziglang.org/download/',
-    );
-  }
-
-  logger?.info('Using Zig $installedVersion');
+Future<void> ensureInstalled({
+  Logger? logger,
+  ZigToolchainResolver? resolver,
+}) async {
+  await (resolver ?? _defaultResolver).resolveOrThrow(logger: logger);
 }
 
 /// Checks if a directory contains a Zig project (has `build.zig`).
@@ -65,20 +51,17 @@ Iterable<File> listZigFiles(String directory) sync* {
 /// Runs a Zig command and returns the result.
 Future<ProcessResult> run(
   List<String> arguments, {
+  String? executable,
   String? workingDirectory,
   Map<String, String>? environment,
   Logger? logger,
+  ZigToolchainResolver? resolver,
 }) async {
-  logger?.fine('zig ${arguments.join(' ')}');
-
-  if (workingDirectory != null) {
-    logger?.finer('  cwd: $workingDirectory');
-  }
-
-  return await Process.run(
-    'zig',
+  return await (resolver ?? _defaultResolver).run(
     arguments,
+    executableOverride: executable,
     workingDirectory: workingDirectory,
     environment: environment,
+    logger: logger,
   );
 }

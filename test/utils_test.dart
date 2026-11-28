@@ -1,18 +1,41 @@
 import 'dart:io';
 
+import 'package:native_toolchain_zig/src/toolchain.dart';
 import 'package:native_toolchain_zig/src/utils.dart' as utils;
 import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
 void main() {
   group('isInstalled', () {
-    test('returns true when zig is available', () async {
-      // This test assumes Zig is installed on the test machine.
-      // Skip if Zig is not installed.
-      bool result = await utils.isInstalled();
-      expect(result, isTrue);
+    test('returns true when resolver finds zig', () async {
+      ZigToolchainResolver resolver = ZigToolchainResolver(
+        runProcess: (
+          String executable,
+          List<String> arguments, {
+          String? workingDirectory,
+          Map<String, String>? environment,
+        }) async => ProcessResult(0, 0, '.{ .version = "0.17.1" }', ''),
+      );
+
+      expect(await utils.isInstalled(resolver: resolver), isTrue);
     });
-  }, tags: 'fails-on-ci');
+
+    test('returns false when resolver does not find zig', () async {
+      ZigToolchainResolver resolver = ZigToolchainResolver(
+        runProcess:
+            (
+              String executable,
+              List<String> arguments, {
+              String? workingDirectory,
+              Map<String, String>? environment,
+            }) async {
+              throw ProcessException(executable, arguments, 'not found');
+            },
+      );
+
+      expect(await utils.isInstalled(resolver: resolver), isFalse);
+    });
+  });
 
   group('version', () {
     test('returns version string or null', () async {

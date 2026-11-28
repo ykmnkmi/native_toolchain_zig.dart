@@ -10,6 +10,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:logging/logging.dart';
+import 'package:native_toolchain_zig/src/toolchain.dart';
 import 'package:path/path.dart' as path;
 
 part 'generator/package_helpers.dart';
@@ -244,9 +245,11 @@ Future<GeneratedBindingsResult> generateBindingsSource(
   );
 
   logger.info('Extracting bindings metadata from ${rootSourceFile.path}.');
+  var zig = await _resolveZigForBindings();
   var resolvedImports = await _resolveBuildModuleImports(
     zigDirectory,
     rootSourceFile,
+    zigExecutable: zig.executable,
     target: options.target,
     sysroot: options.sysroot,
   );
@@ -254,6 +257,7 @@ Future<GeneratedBindingsResult> generateBindingsSource(
   try {
     api = await _extractApiDescription(
       rootSourceFile,
+      zig: zig,
       target: options.target,
       sysroot: options.sysroot,
       linkLibc:
@@ -261,6 +265,7 @@ Future<GeneratedBindingsResult> generateBindingsSource(
           await _detectLinkLibc(
             zigDirectory,
             rootSourceFile,
+            zigExecutable: zig.executable,
             target: options.target,
             sysroot: options.sysroot,
           ),
@@ -300,19 +305,20 @@ Future<GeneratedBindingsResult> generateBindingsSource(
 
 Future<ZigApiDescription> _extractApiDescription(
   File rootSourceFile, {
+  required ZigInstallation zig,
   String? target,
   String? sysroot,
   required bool linkLibc,
   Map<String, String> moduleImports = const <String, String>{},
 }) async {
-  var helperScriptPath = await _helperScriptPath();
+  var helperScriptPath = await _helperScriptPath(zig);
   var moduleImportsSpec = moduleImports.isEmpty
       ? null
       : moduleImports.entries
             .map((entry) => '${entry.key}\t${entry.value}')
             .join('\n');
   var metadataJson = await _runProcess(
-    'zig',
+    zig.executable,
     ['run', helperScriptPath],
     environment: {
       ...Platform.environment,

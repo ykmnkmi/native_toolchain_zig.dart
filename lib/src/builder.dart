@@ -6,6 +6,7 @@ import 'package:logging/logging.dart';
 import 'package:meta/meta.dart';
 import 'package:native_toolchain_zig/src/code_config_mapping.dart';
 import 'package:native_toolchain_zig/src/target.dart';
+import 'package:native_toolchain_zig/src/toolchain.dart';
 import 'package:native_toolchain_zig/src/utils.dart' as utils;
 import 'package:native_toolchain_zig/src/zon_parser.dart';
 import 'package:path/path.dart' as path;
@@ -82,7 +83,9 @@ class ZigBuilder implements Builder {
 
     logger ??= Logger('ZigBuilder');
 
-    await utils.ensureInstalled(logger: logger);
+    ZigInstallation zig = await const ZigToolchainResolver().resolveOrThrow(
+      logger: logger,
+    );
 
     String packageName = input.packageName;
     String packageRoot = input.packageRoot.toFilePath();
@@ -130,6 +133,7 @@ class ZigBuilder implements Builder {
 
     ProcessResult result = await utils.run(
       arguments,
+      executable: zig.executable,
       workingDirectory: zigDirectory,
       environment: <String, String>{
         ...Platform.environment,
