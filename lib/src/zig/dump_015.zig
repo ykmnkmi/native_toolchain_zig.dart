@@ -49,6 +49,15 @@ pub fn main() !void {
     };
     defer if (link_libc) |value| allocator.free(value);
 
+    const module_imports = std.process.getEnvVarOwned(
+        allocator,
+        "NATIVE_TOOLCHAIN_ZIG_MODULE_IMPORTS",
+    ) catch |err| switch (err) {
+        error.EnvironmentVariableNotFound => null,
+        else => |e| return e,
+    };
+    defer if (module_imports) |value| allocator.free(value);
+
     const document = try dump.extractDocument(
         allocator,
         root_source_file,
@@ -56,6 +65,7 @@ pub fn main() !void {
         target,
         sysroot,
         if (link_libc) |value| std.mem.eql(u8, value, "true") else false,
+        module_imports,
     );
 
     const stdout = std.fs.File.stdout().deprecatedWriter();

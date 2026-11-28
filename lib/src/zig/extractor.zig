@@ -3,6 +3,7 @@ const std = @import("std");
 const Ast = std.zig.Ast;
 const model = @import("model.zig");
 const comments = @import("comments.zig");
+const compat = @import("compat.zig");
 const c_import = @import("cimport.zig");
 const type_support = @import("types.zig");
 const canonicalizeTypeSource = type_support.canonicalizeTypeSource;
@@ -57,12 +58,37 @@ const Extractor = struct {
     library_comments: CommentLines,
     // Tracks `c.` prefixed types from `@cImport` declarations.
     cImportTypes: std.StringHashMap(void),
+    // Maps named build-graph module imports (such as `@import("c")` from
+    // `b.addTranslateC`) to resolved `.zig` file paths on disk.
+    module_imports: std.StringHashMap([]const u8),
     target: ?[]const u8,
     sysroot: ?[]const u8,
     link_libc: bool,
 
     /// Creates an empty collector. The caller owns allocator lifetime.
-    fn init(allocator: Allocator, target: ?[]const u8, sysroot: ?[]const u8, link_libc: bool) Extractor {
+    fn init(
+        allocator: Allocator,
+        target: ?[]const u8,
+        sysroot: ?[]const u8,
+        link_libc: bool,
+        module_imports_spec: ?[]const u8,
+    ) anyerror!Extractor {
+        var module_imports = std.StringHashMap([]const u8).init(allocator);
+        if (module_imports_spec) |spec| {
+            var line_iter = std.mem.splitScalar(u8, spec, '\n');
+            while (line_iter.next()) |raw_line| {
+                const line = compat.trimEnd(u8, raw_line, "\r");
+                if (line.len == 0) continue;
+                const sep = compat.indexOfScalar(u8, line, '\t') orelse continue;
+                const name = line[0..sep];
+                const file_path = line[sep + 1 ..];
+                if (name.len == 0 or file_path.len == 0) continue;
+                try module_imports.put(
+                    try allocator.dupe(u8, name),
+                    try allocator.dupe(u8, file_path),
+                );
+            }
+        }
         return .{
             .allocator = allocator,
             .raw_types = .empty,
@@ -75,6 +101,7 @@ const Extractor = struct {
             .module_scopes = std.StringHashMap([]const u8).init(allocator),
             .library_comments = empty_comments,
             .cImportTypes = std.StringHashMap(void).init(allocator),
+            .module_imports = module_imports,
             .target = target,
             .sysroot = sysroot,
             .link_libc = link_libc,
@@ -124,9 +151,9 @@ const Extractor = struct {
 
         const source = try readFileAllocCompat(self.allocator, io, module_path);
         // `Ast.parse` expects a sentinel-terminated buffer.
-        const source_z = try self.allocator.dupeZ(u8, source);
+        const source_z = try compat.dupeZ(self.allocator, u8, source);
 
-        var tree = try Ast.parse(self.allocator, source_z, .zig);
+        var tree = try compat.parseZigAst(self.allocator, source_z);
         defer tree.deinit(self.allocator);
 
         if (scope.len == 0 and self.library_comments.len == 0) {
@@ -390,11 +417,21 @@ const Extractor = struct {
             return false;
         }
 
-        if (try directImportSelectionFromNode(self.allocator, tree, init_node)) |selection| {
-            const resolved_path = try std.fs.path.resolve(
-                self.allocator,
-                &.{ module_dir, selection.import_path },
-            );
+        if (moduleImportNameFromNodeSource(init_source)) |module_name| {
+            if (self.module_imports.get(module_name)) |resolved_path| {
+                try self.collectModule(resolved_path, qualified_name, io);
+                return false;
+            }
+        }
+
+        if (try directImportSelectionFromNode(self.allocator, tree, init_node, &self.module_imports)) |selection| {
+            const resolved_path = if (selection.is_resolved_path)
+                selection.import_path
+            else
+                try std.fs.path.resolve(
+                    self.allocator,
+                    &.{ module_dir, selection.import_path },
+                );
             const import_scope = try self.scopeForDirectImport(resolved_path);
             try self.collectModule(resolved_path, import_scope, io);
             const rewritten_target = try qualifyName(
@@ -835,7 +872,35 @@ fn importPathFromNodeSource(
     return @as([]const u8, try allocator.dupe(u8, import_path));
 }
 
-/// Recognizes `@import("foo.zig").Type` style expressions structurally.
+/// Extracts the string literal argument from `@import("...")` when it names a
+/// non-`.zig` module (such as a `b.addTranslateC` import in `build.zig`).
+fn moduleImportNameFromNodeSource(source: []const u8) ?[]const u8 {
+    const trimmed = std.mem.trim(u8, source, " \t\r\n");
+    if (!std.mem.startsWith(u8, trimmed, "@import(") or
+        !std.mem.endsWith(u8, trimmed, ")"))
+    {
+        return null;
+    }
+
+    const argument = std.mem.trim(
+        u8,
+        trimmed["@import(".len .. trimmed.len - 1],
+        " \t\r\n",
+    );
+    if (argument.len < 2 or argument[0] != '"' or argument[argument.len - 1] != '"') {
+        return null;
+    }
+
+    const name = argument[1 .. argument.len - 1];
+    if (name.len == 0 or std.mem.endsWith(u8, name, ".zig")) {
+        return null;
+    }
+
+    return name;
+}
+
+/// Recognizes `@import("foo.zig").Type` and `@import("module").Type` style
+/// expressions structurally.
 ///
 /// The imported module path is returned separately from the selected member
 /// path so callers can assign a namespace scope and rewrite the expression into
@@ -843,12 +908,14 @@ fn importPathFromNodeSource(
 const DirectImportSelection = struct {
     import_path: []const u8,
     member_path: []const u8,
+    is_resolved_path: bool,
 };
 
 fn directImportSelectionFromNode(
     allocator: Allocator,
     tree: *const Ast,
     node: Ast.Node.Index,
+    module_imports: *const std.StringHashMap([]const u8),
 ) anyerror!?DirectImportSelection {
     var member_parts = std.ArrayList([]const u8).empty;
     var current = node;
@@ -866,23 +933,35 @@ fn directImportSelectionFromNode(
         return null;
     }
 
-    const import_path = try importPathFromImportCallNode(allocator, tree, current) orelse
-        return null;
+    const import_target = try importTargetFromImportCallNode(
+        allocator,
+        tree,
+        current,
+        module_imports,
+    ) orelse return null;
     std.mem.reverse([]const u8, member_parts.items);
     const member_path = try std.mem.join(allocator, ".", member_parts.items);
 
     return .{
-        .import_path = import_path,
+        .import_path = import_target.path,
         .member_path = member_path,
+        .is_resolved_path = import_target.is_resolved,
     };
 }
 
-/// Extracts the `.zig` path from a direct `@import("foo.zig")` call node.
-fn importPathFromImportCallNode(
+const ImportTarget = struct {
+    path: []const u8,
+    is_resolved: bool,
+};
+
+/// Extracts the `.zig` path or resolved named-module path from a direct
+/// `@import(...)` call node.
+fn importTargetFromImportCallNode(
     allocator: Allocator,
     tree: *const Ast,
     node: Ast.Node.Index,
-) anyerror!?[]const u8 {
+    module_imports: *const std.StringHashMap([]const u8),
+) anyerror!?ImportTarget {
     if (tree.tokenTag(tree.nodeMainToken(node)) != .builtin) {
         return null;
     }
@@ -896,28 +975,27 @@ fn importPathFromImportCallNode(
         return null;
     }
 
-    return importPathFromStringLiteralSource(
-        allocator,
-        nodeSource(tree, params[0]),
-    );
-}
-
-/// Parses a string literal that should hold a `.zig` import path.
-fn importPathFromStringLiteralSource(
-    allocator: Allocator,
-    source: []const u8,
-) anyerror!?[]const u8 {
-    const trimmed = std.mem.trim(u8, source, " \t\r\n");
+    const trimmed = std.mem.trim(u8, nodeSource(tree, params[0]), " \t\r\n");
     if (trimmed.len < 2 or trimmed[0] != '"' or trimmed[trimmed.len - 1] != '"') {
         return null;
     }
 
-    const import_path = trimmed[1 .. trimmed.len - 1];
-    if (!std.mem.endsWith(u8, import_path, ".zig")) {
-        return null;
+    const literal = trimmed[1 .. trimmed.len - 1];
+    if (std.mem.endsWith(u8, literal, ".zig")) {
+        return .{
+            .path = try allocator.dupe(u8, literal),
+            .is_resolved = false,
+        };
     }
 
-    return try allocator.dupe(u8, import_path);
+    if (module_imports.get(literal)) |resolved| {
+        return .{
+            .path = resolved,
+            .is_resolved = true,
+        };
+    }
+
+    return null;
 }
 
 fn readFileAllocCompat(
@@ -1026,7 +1104,14 @@ pub fn extractDocument(
     target: ?[]const u8,
     sysroot: ?[]const u8,
     link_libc: bool,
+    module_imports_spec: ?[]const u8,
 ) !Document {
-    var extractor = Extractor.init(allocator, target, sysroot, link_libc);
+    var extractor = try Extractor.init(
+        allocator,
+        target,
+        sysroot,
+        link_libc,
+        module_imports_spec,
+    );
     return try extractor.collect(root_source_file, io);
 }

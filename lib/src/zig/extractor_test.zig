@@ -106,6 +106,7 @@ fn collectTestDocument(
         null,
         null,
         false,
+        null,
     );
 }
 
@@ -539,6 +540,7 @@ test "Extractor.collect resolves @cImport types from fixture directory" {
         "aarch64-linux-gnu",
         null,
         false,
+        null,
     );
 
     // translate-c should resolve C typedefs to their Zig representations.

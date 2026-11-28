@@ -1,5 +1,6 @@
 //! Prepares C imports and translates C declarations to Zig.
 const std = @import("std");
+const compat = @import("compat.zig");
 const test_fs = @import("test_fs.zig");
 const Allocator = std.mem.Allocator;
 
@@ -210,10 +211,10 @@ test "cImportBodySource extracts and transforms @cImport block content" {
         return error.TestExpectedEqual;
 
     // Should contain #include, not @cInclude
-    try std.testing.expect(std.mem.indexOf(u8, body, "#include") != null);
-    try std.testing.expect(std.mem.indexOf(u8, body, "@cInclude") == null);
+    try std.testing.expect(compat.indexOf(u8, body, "#include") != null);
+    try std.testing.expect(compat.indexOf(u8, body, "@cInclude") == null);
     // Should contain the header path
-    try std.testing.expect(std.mem.indexOf(u8, body, "simple.h") != null);
+    try std.testing.expect(compat.indexOf(u8, body, "simple.h") != null);
 }
 
 test "runTranslateC translates a simple C header" {
@@ -231,7 +232,7 @@ test "runTranslateC translates a simple C header" {
     try test_fs.writeFile(tmp.dir, "test.c", "#include \"simple.h\"\n");
 
     const zig_source = try runTranslateC(allocator, c_abs, test_fs.io, null, null, true);
-    try std.testing.expect(std.mem.indexOf(u8, zig_source, "Dart_Port_DL") != null);
+    try std.testing.expect(compat.indexOf(u8, zig_source, "Dart_Port_DL") != null);
 }
 
 test "same-line include calls become separate C directives" {
@@ -244,14 +245,14 @@ test "same-line include calls become separate C directives" {
     try test_fs.writeFile(tmp.dir, "b.h", "typedef long Second;\n");
     const source = "@cImport({ @cInclude(\"a.h\"); @include(\"b.h\"); })";
     const body = (try cImportBodySource(allocator, source)) orelse return error.TestExpectedEqual;
-    try std.testing.expect(std.mem.indexOf(u8, body, "#include \"a.h\"\n") != null);
-    try std.testing.expect(std.mem.indexOf(u8, body, "#include \"b.h\"\n") != null);
+    try std.testing.expect(compat.indexOf(u8, body, "#include \"a.h\"\n") != null);
+    try std.testing.expect(compat.indexOf(u8, body, "#include \"b.h\"\n") != null);
     try test_fs.writeFile(tmp.dir, "test.c", body);
     const temp_abs = try test_fs.realpathAlloc(tmp.parent_dir, allocator, &tmp.sub_path);
     const c_abs = try std.fs.path.join(allocator, &.{ temp_abs, "test.c" });
     const translated = try runTranslateC(allocator, c_abs, test_fs.io, null, null, false);
-    try std.testing.expect(std.mem.indexOf(u8, translated, "First") != null);
-    try std.testing.expect(std.mem.indexOf(u8, translated, "Second") != null);
+    try std.testing.expect(compat.indexOf(u8, translated, "First") != null);
+    try std.testing.expect(compat.indexOf(u8, translated, "Second") != null);
 }
 
 test "runTranslateC accepts an explicit target and sysroot" {
@@ -273,7 +274,7 @@ test "runTranslateC accepts an explicit target and sysroot" {
         test_fs.io,
         "aarch64-linux-gnu",
         "/",
-        false,
+        true,
     );
-    try std.testing.expect(std.mem.indexOf(u8, zig_source, "TargetValue") != null);
+    try std.testing.expect(compat.indexOf(u8, zig_source, "TargetValue") != null);
 }

@@ -119,10 +119,172 @@ File _resolveRootSourceFile({
 
 String? _readRootSourceFileFromBuildZig(File buildZigFile) {
   final contents = buildZigFile.readAsStringSync();
-  final match = RegExp(
+  final pattern = RegExp(
     r'''root_source_file\s*=\s*b\.path\(\s*["']([^"']+)["']\s*\)''',
-  ).firstMatch(contents);
-  return match?.group(1);
+  );
+  for (final match in pattern.allMatches(contents)) {
+    final candidate = match.group(1);
+    if (candidate != null && candidate.endsWith('.zig')) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+final class _ResolvedModuleImports {
+  const new({required this.imports, this.tempDirectory});
+
+  static const empty = _ResolvedModuleImports(imports: <String, String>{});
+
+  final Map<String, String> imports;
+  final Directory? tempDirectory;
+
+  Future<void> dispose() async {
+    final directory = tempDirectory;
+    if (directory != null && directory.existsSync()) {
+      await directory.delete(recursive: true);
+    }
+  }
+}
+
+bool _hasNamedModuleImports(Directory zigDirectory) {
+  final pattern = RegExp(r'''@import\(\s*"([^"]+)"\s*\)''');
+  final pending = <Directory>[zigDirectory];
+
+  while (pending.isNotEmpty) {
+    final current = pending.removeLast();
+    for (final entity in current.listSync(followLinks: false)) {
+      final name = path.basename(entity.path);
+      if (_ignoredWatchDirectories.contains(name) ||
+          name == '.zigchain_cimport.zig' ||
+          name.startsWith('.zigchain_probe_')) {
+        continue;
+      }
+      if (entity is Directory) {
+        pending.add(entity);
+        continue;
+      }
+      if (entity is! File || !name.endsWith('.zig')) {
+        continue;
+      }
+      if (path.equals(entity.path, path.join(zigDirectory.path, 'build.zig'))) {
+        continue;
+      }
+      final contents = entity.readAsStringSync();
+      for (final match in pattern.allMatches(contents)) {
+        final target = match.group(1)!;
+        if (target == 'std' ||
+            target == 'builtin' ||
+            target == 'root' ||
+            target.endsWith('.zig')) {
+          continue;
+        }
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+Future<_ResolvedModuleImports> _resolveBuildModuleImports(
+  Directory zigDirectory,
+  File rootSourceFile, {
+  String? target,
+  String? sysroot,
+}) async {
+  final buildFile = File(path.join(zigDirectory.path, 'build.zig'));
+  if (!buildFile.existsSync() || !_hasNamedModuleImports(zigDirectory)) {
+    return _ResolvedModuleImports.empty;
+  }
+
+  final templateUri = await Isolate.resolvePackageUri(
+    Uri.parse('package:native_toolchain_zig/src/zig/libc_probe_build.zig'),
+  );
+  if (templateUri == null) {
+    throw StateError('Could not resolve libc probe.');
+  }
+
+  final template = await File.fromUri(templateUri).readAsString();
+  final temporary = await Directory.systemTemp.createTemp('zigchain_imports_');
+  final name = '.${path.basename(temporary.path)}.zig';
+  final wrapper = File(path.join(zigDirectory.path, name));
+  final manifestCopy = File('${wrapper.path}.zon');
+  var keepTemporary = false;
+
+  try {
+    await wrapper.writeAsString(
+      '$template\nconst project_build = @import("build.zig");\n'
+      'const selected_root = ${jsonEncode(rootSourceFile.path)};\n'
+      'const zig_dir = ${jsonEncode(zigDirectory.path)};\n',
+    );
+    final projectManifest = File('${buildFile.path}.zon');
+    if (projectManifest.existsSync()) {
+      await projectManifest.copy(manifestCopy.path);
+    }
+
+    final arguments = [
+      'build',
+      '--build-file',
+      name,
+      'zigchain-resolve-imports',
+      '--prefix',
+      temporary.path,
+      '--color',
+      'off',
+      if (target != null) '-Dtarget=$target',
+      if (sysroot != null) ...['--sysroot', sysroot],
+    ];
+    final result = await Process.run(
+      'zig',
+      arguments,
+      workingDirectory: zigDirectory.path,
+    );
+    if (result.exitCode != 0) {
+      return _ResolvedModuleImports.empty;
+    }
+
+    final manifestFile = File(path.join(temporary.path, 'manifest.txt'));
+    if (!manifestFile.existsSync()) {
+      return _ResolvedModuleImports.empty;
+    }
+
+    final imports = <String, String>{};
+    for (final line in LineSplitter.split(await manifestFile.readAsString())) {
+      final separator = line.indexOf('\t');
+      if (separator <= 0) {
+        continue;
+      }
+      final importName = line.substring(0, separator);
+      var importPath = line.substring(separator + 1);
+      if (importPath.startsWith('@installed/')) {
+        importPath = path.join(
+          temporary.path,
+          importPath.substring('@installed/'.length),
+        );
+      }
+      if (File(importPath).existsSync()) {
+        imports[importName] = importPath;
+      }
+    }
+
+    if (imports.isEmpty) {
+      return _ResolvedModuleImports.empty;
+    }
+
+    keepTemporary = true;
+    return _ResolvedModuleImports(imports: imports, tempDirectory: temporary);
+  } finally {
+    if (wrapper.existsSync()) {
+      await wrapper.delete();
+    }
+    if (manifestCopy.existsSync()) {
+      await manifestCopy.delete();
+    }
+    if (!keepTemporary && temporary.existsSync()) {
+      await temporary.delete(recursive: true);
+    }
+  }
 }
 
 Future<bool> _detectLinkLibc(
@@ -151,7 +313,8 @@ Future<bool> _detectLinkLibc(
   try {
     await wrapper.writeAsString(
       '$template\nconst project_build = @import("build.zig");\n'
-      'const selected_root = ${jsonEncode(rootSourceFile.path)};\n',
+      'const selected_root = ${jsonEncode(rootSourceFile.path)};\n'
+      'const zig_dir = ${jsonEncode(zigDirectory.path)};\n',
     );
     final projectManifest = File('${buildFile.path}.zon');
     if (projectManifest.existsSync()) {
@@ -267,7 +430,8 @@ String _directoryFingerprint(Directory root, String outputPath) {
       if (_ignoredWatchDirectories.contains(name) ||
           name == '.zigchain_cimport.zig' ||
           name == '.zigchain_cimport_source.c' ||
-          (name.startsWith('.zigchain_probe_') &&
+          ((name.startsWith('.zigchain_probe_') ||
+                  name.startsWith('.zigchain_imports_')) &&
               (name.endsWith('.zig') || name.endsWith('.zig.zon'))) ||
           path.equals(entity.path, outputPath)) {
         continue;

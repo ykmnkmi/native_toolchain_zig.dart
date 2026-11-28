@@ -25,12 +25,13 @@ export fn magnitude(value: c_int) c_int { return c.abs(value); }
 
     tearDown(() => package.delete(recursive: true));
 
-    Future<GeneratedBindingsResult> generate({bool? linkLibc}) {
+    Future<GeneratedBindingsResult> generate({bool? linkLibc, String? target}) {
       return generateBindingsSource(
         ZigBindingsOptions(
           packageRoot: package.path,
           output: 'lib/ffi.g.dart',
           linkLibc: linkLibc,
+          target: target,
         ),
       );
     }
@@ -165,24 +166,26 @@ b.installArtifact(b.addLibrary(.{ .name = "other", .root_module = other }));
       expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
     });
 
-    // The Linux toolchain does not provide libc headers unless -lc is passed.
+    // Cross-target translation does not supply bundled target libc headers
+    // unless -lc is passed (covers both Clang in 0.15/0.16 and Aro in 0.17+).
+    Matcher missingLibcError = isA<ProcessException>().having(
+      (ProcessException error) => error.message,
+      'message',
+      anyOf(
+        contains("'assert.h' file not found"),
+        contains("'assert.h' not found"),
+        contains('translation failure'),
+      ),
+    );
+
     for (var setting in ['', '.link_libc = false,', '// .link_libc = true,']) {
       test(
         'does not enable libc for absent, false, or commented setting: $setting',
         () async {
           await writeBuild(setting);
           await expectLater(
-            generate(),
-            throwsA(
-              isA<ProcessException>().having(
-                (error) => error.message,
-                'message',
-                anyOf(
-                  contains("'assert.h' file not found"),
-                  contains("'assert.h' not found"),
-                ),
-              ),
-            ),
+            generate(target: 'aarch64-linux-gnu'),
+            throwsA(missingLibcError),
           );
         },
         testOn: 'linux',
@@ -192,17 +195,8 @@ b.installArtifact(b.addLibrary(.{ .name = "other", .root_module = other }));
     test('explicit false overrides enabled libc', () async {
       await writeBuild('.link_libc = true,');
       await expectLater(
-        generate(linkLibc: false),
-        throwsA(
-          isA<ProcessException>().having(
-            (error) => error.message,
-            'message',
-            anyOf(
-              contains("'assert.h' file not found"),
-              contains("'assert.h' not found"),
-            ),
-          ),
-        ),
+        generate(linkLibc: false, target: 'aarch64-linux-gnu'),
+        throwsA(missingLibcError),
       );
     }, testOn: 'linux');
 
@@ -219,18 +213,57 @@ _ = b.createModule(.{
 ''',
       );
       await expectLater(
-        generate(),
-        throwsA(
-          isA<ProcessException>().having(
-            (error) => error.message,
-            'message',
-            anyOf(
-              contains("'assert.h' file not found"),
-              contains("'assert.h' not found"),
-            ),
-          ),
-        ),
+        generate(target: 'aarch64-linux-gnu'),
+        throwsA(missingLibcError),
       );
     }, testOn: 'linux');
+
+    test('resolves translated C modules wired via b.addTranslateC', () async {
+      await Directory(path.join(package.path, 'zig/include'))
+          .create(recursive: true);
+      await File(path.join(package.path, 'zig/include/sample.h'))
+          .writeAsString('''
+#include <stdint.h>
+typedef struct SamplePair {
+    int32_t left;
+    int32_t right;
+} SamplePair;
+''');
+      await File(path.join(package.path, 'zig/src/root.zig')).writeAsString('''
+const c = @import("c");
+export fn make_pair(left: i32, right: i32) c.SamplePair {
+    return .{ .left = left, .right = right };
+}
+''');
+      await File(path.join(package.path, 'zig/build.zig')).writeAsString('''
+const std = @import("std");
+pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+    const c_import = b.addTranslateC(.{
+        .root_source_file = b.path("include/sample.h"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    });
+    const module = b.createModule(.{
+        .target = target,
+        .optimize = optimize,
+        .root_source_file = b.path("src/root.zig"),
+        .link_libc = true,
+        .imports = &.{
+            .{ .name = "c", .module = c_import.createModule() },
+        },
+    });
+    const lib = b.addLibrary(.{ .name = "libc_test", .root_module = module });
+    b.installArtifact(lib);
+}
+''');
+
+      GeneratedBindingsResult result = await generate();
+      expect(result.functionCount, 1);
+      expect(result.source, contains('final class c_struct_SamplePair'));
+      expect(result.source, contains('external c_struct_SamplePair make_pair'));
+    });
   });
 }

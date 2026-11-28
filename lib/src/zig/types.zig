@@ -1,4 +1,5 @@
 const std = @import("std");
+const compat = @import("compat.zig");
 
 const Allocator = std.mem.Allocator;
 
@@ -131,7 +132,7 @@ fn canonicalizeManyPointerType(
     resolved_aliases: *std.StringHashMap([]const u8),
     resolving_aliases: *std.StringHashMap(void),
 ) anyerror![]const u8 {
-    const close_index = std.mem.indexOfScalar(u8, source, ']') orelse
+    const close_index = compat.indexOfScalar(u8, source, ']') orelse
         return source;
     const header = source[2..close_index];
     const after_bracket = std.mem.trim(u8, source[close_index + 1 ..], " ");
@@ -276,7 +277,7 @@ fn resolveAliasTarget(
 }
 
 fn parentScope(scope: []const u8) []const u8 {
-    const last_dot = std.mem.lastIndexOfScalar(u8, scope, '.') orelse
+    const last_dot = compat.lastIndexOfScalar(u8, scope, '.') orelse
         return "";
     return scope[0..last_dot];
 }

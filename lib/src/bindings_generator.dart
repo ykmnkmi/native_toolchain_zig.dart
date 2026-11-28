@@ -244,19 +244,31 @@ Future<GeneratedBindingsResult> generateBindingsSource(
   );
 
   logger.info('Extracting bindings metadata from ${rootSourceFile.path}.');
-  var api = await _extractApiDescription(
+  var resolvedImports = await _resolveBuildModuleImports(
+    zigDirectory,
     rootSourceFile,
     target: options.target,
     sysroot: options.sysroot,
-    linkLibc:
-        options.linkLibc ??
-        await _detectLinkLibc(
-          zigDirectory,
-          rootSourceFile,
-          target: options.target,
-          sysroot: options.sysroot,
-        ),
   );
+  late ZigApiDescription api;
+  try {
+    api = await _extractApiDescription(
+      rootSourceFile,
+      target: options.target,
+      sysroot: options.sysroot,
+      linkLibc:
+          options.linkLibc ??
+          await _detectLinkLibc(
+            zigDirectory,
+            rootSourceFile,
+            target: options.target,
+            sysroot: options.sysroot,
+          ),
+      moduleImports: resolvedImports.imports,
+    );
+  } finally {
+    await resolvedImports.dispose();
+  }
 
   if (api.functions.isEmpty && api.globals.isEmpty) {
     throw StateError(
@@ -291,8 +303,14 @@ Future<ZigApiDescription> _extractApiDescription(
   String? target,
   String? sysroot,
   required bool linkLibc,
+  Map<String, String> moduleImports = const <String, String>{},
 }) async {
   var helperScriptPath = await _helperScriptPath();
+  var moduleImportsSpec = moduleImports.isEmpty
+      ? null
+      : moduleImports.entries
+            .map((entry) => '${entry.key}\t${entry.value}')
+            .join('\n');
   var metadataJson = await _runProcess(
     'zig',
     ['run', helperScriptPath],
@@ -302,6 +320,7 @@ Future<ZigApiDescription> _extractApiDescription(
       'NATIVE_TOOLCHAIN_ZIG_TARGET': ?target,
       'NATIVE_TOOLCHAIN_ZIG_SYSROOT': ?sysroot,
       'NATIVE_TOOLCHAIN_ZIG_LINK_LIBC': '$linkLibc',
+      'NATIVE_TOOLCHAIN_ZIG_MODULE_IMPORTS': ?moduleImportsSpec,
     },
   );
 

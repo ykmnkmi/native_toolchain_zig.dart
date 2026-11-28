@@ -22,6 +22,7 @@ pub fn main(init: std.process.Init) !void {
         init.environ_map.get("NATIVE_TOOLCHAIN_ZIG_TARGET"),
         init.environ_map.get("NATIVE_TOOLCHAIN_ZIG_SYSROOT"),
         std.mem.eql(u8, init.environ_map.get("NATIVE_TOOLCHAIN_ZIG_LINK_LIBC") orelse "false", "true"),
+        init.environ_map.get("NATIVE_TOOLCHAIN_ZIG_MODULE_IMPORTS"),
     );
 
     var stdout_buffer: [4096]u8 = undefined;

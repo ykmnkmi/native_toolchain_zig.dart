@@ -1,6 +1,7 @@
 //! Extracts and normalizes Zig source comments for API metadata.
 const std = @import("std");
 const Ast = std.zig.Ast;
+const compat = @import("compat.zig");
 const model = @import("model.zig");
 
 const Allocator = std.mem.Allocator;
@@ -13,20 +14,6 @@ fn tokenOffset(tree: *const Ast, token: Ast.TokenIndex) usize {
 
 fn tokenEndOffset(tree: *const Ast, token: Ast.TokenIndex) usize {
     return tokenOffset(tree, token) + tree.tokenSlice(token).len;
-}
-
-fn trimRightCompat(comptime T: type, slice: []const T, chars: []const T) []const T {
-    if (comptime @hasDecl(std.mem, "trimRight")) {
-        return std.mem.trimRight(T, slice, chars);
-    }
-    return std.mem.trimEnd(T, slice, chars);
-}
-
-fn trimLeftCompat(comptime T: type, slice: []const T, chars: []const T) []const T {
-    if (comptime @hasDecl(std.mem, "trimLeft")) {
-        return std.mem.trimLeft(T, slice, chars);
-    }
-    return std.mem.trimStart(T, slice, chars);
 }
 
 // Comment extraction and normalization.
@@ -137,7 +124,7 @@ pub fn collectTrailingComment(
 
     const end_of_line = lineEnd(source, item_end);
     const suffix = source[item_end..end_of_line];
-    const comment_index = std.mem.indexOf(u8, suffix, "//") orelse
+    const comment_index = compat.indexOf(u8, suffix, "//") orelse
         return empty_comments;
     const prefix = std.mem.trim(u8, suffix[0..comment_index], " \t");
     if (!isAllowedTrailingCommentPrefix(prefix)) {
@@ -232,7 +219,7 @@ fn lineStart(source: []const u8, offset: usize) usize {
 
 /// Byte offset of the end of the current line, excluding the newline itself.
 fn lineEnd(source: []const u8, offset: usize) usize {
-    return std.mem.indexOfScalarPos(u8, source, offset, '\n') orelse source.len;
+    return compat.indexOfScalarPos(u8, source, offset, '\n') orelse source.len;
 }
 
 /// Start offset of the previous line, or `null` when already at the top.
@@ -264,7 +251,7 @@ fn lineSlice(source: []const u8, current_line_start: usize) []const u8 {
 /// This is deliberately permissive and is used after other helpers already
 /// decided that a line is allowed in the current context.
 fn normalizeCommentLine(raw_line: []const u8) ?[]const u8 {
-    const trimmed = trimLeftCompat(u8, raw_line, " \t");
+    const trimmed = compat.trimStart(u8, raw_line, " \t");
 
     if (std.mem.startsWith(u8, trimmed, "///") or
         std.mem.startsWith(u8, trimmed, "//!"))
@@ -284,7 +271,7 @@ fn normalizeCommentLine(raw_line: []const u8) ?[]const u8 {
 /// `//!` is excluded here because it semantically describes a file/module, not a
 /// declaration.
 fn normalizeLeadingCommentLine(raw_line: []const u8) ?[]const u8 {
-    const trimmed = trimLeftCompat(u8, raw_line, " \t");
+    const trimmed = compat.trimStart(u8, raw_line, " \t");
 
     if (std.mem.startsWith(u8, trimmed, "///")) {
         return normalizeCommentText(trimmed[3..]);
@@ -304,7 +291,7 @@ fn normalizeLeadingCommentLine(raw_line: []const u8) ?[]const u8 {
 /// `///` is excluded so declaration docs at the top of a file are not mistaken
 /// for library docs.
 fn normalizeFileHeaderCommentLine(raw_line: []const u8) ?[]const u8 {
-    const trimmed = trimLeftCompat(u8, raw_line, " \t");
+    const trimmed = compat.trimStart(u8, raw_line, " \t");
 
     if (std.mem.startsWith(u8, trimmed, "//!")) {
         return normalizeCommentText(trimmed[3..]);
@@ -326,7 +313,7 @@ fn normalizeCommentText(raw_text: []const u8) []const u8 {
         raw_text[1..]
     else
         raw_text;
-    return trimRightCompat(u8, without_prefix_space, " \t\r");
+    return compat.trimEnd(u8, without_prefix_space, " \t\r");
 }
 
 /// Returns whether a trailing comment starts after only structural punctuation.
@@ -377,7 +364,7 @@ test "comment helpers normalize file header, leading, and trailing comments" {
         \\
     ;
 
-    const value_start = std.mem.indexOf(u8, source, "const value") orelse unreachable;
+    const value_start = compat.indexOf(u8, source, "const value") orelse unreachable;
     const leading = try collectLeadingComments(allocator, source, value_start);
     try expectCommentLines(
         &.{
@@ -387,12 +374,12 @@ test "comment helpers normalize file header, leading, and trailing comments" {
         leading,
     );
 
-    const value_end = (std.mem.indexOf(u8, source, "1;") orelse unreachable) + "1;".len;
+    const value_end = (compat.indexOf(u8, source, "1;") orelse unreachable) + "1;".len;
     const trailing = try collectTrailingComment(allocator, source, value_end);
     try expectCommentLines(&.{"trailing docs"}, trailing);
 
     const other_end =
-        (std.mem.indexOf(u8, source, "const other = 2") orelse unreachable) +
+        (compat.indexOf(u8, source, "const other = 2") orelse unreachable) +
         "const other = 2".len;
     const rejected = try collectTrailingComment(allocator, source, other_end);
     try expectCommentLines(&.{}, rejected);
@@ -403,7 +390,7 @@ test "comment helpers normalize file header, leading, and trailing comments" {
         \\const item = 0;
     ;
     const item_start =
-        std.mem.indexOf(u8, module_and_decl_source, "const item") orelse unreachable;
+        compat.indexOf(u8, module_and_decl_source, "const item") orelse unreachable;
     const item_comments = try collectLeadingComments(
         allocator,
         module_and_decl_source,
