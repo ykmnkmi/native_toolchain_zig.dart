@@ -12,6 +12,10 @@ fn runProjectBuild(b: *std.Build) !void {
 }
 
 fn resolveLazyPath(b: *std.Build, lazy_path: std.Build.LazyPath) !?[]const u8 {
+    switch (lazy_path) {
+        .src_path, .cwd_relative => {},
+        else => return null,
+    }
     if (comptime @hasDecl(std.Build.LazyPath, "getPath")) {
         return try std.fs.path.resolve(b.allocator, &.{lazy_path.getPath(b)});
     }
