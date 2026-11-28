@@ -6,18 +6,13 @@ import 'package:path/path.dart' as path;
 
 /// Checks if Zig is installed and available in PATH.
 Future<bool> isInstalled() async {
-  try {
-    ProcessResult result = await Process.run('zig', <String>['version']);
-    return result.exitCode == 0;
-  } on ProcessException {
-    return false;
-  }
+  return await version() != null;
 }
 
 /// Returns the installed Zig version, or `null` if not installed.
 Future<String?> version() async {
   try {
-    ProcessResult result = await Process.run('zig', ['version']);
+    ProcessResult result = await Process.run('zig', <String>['version']);
 
     if (result.exitCode == 0) {
       return (result.stdout as String).trim();
@@ -31,9 +26,11 @@ Future<String?> version() async {
 
 /// Validates that Zig is installed.
 ///
-/// Throws [Exception] if Zig is not found.
+/// Throws [BuildError] if Zig is not found.
 Future<void> ensureInstalled({Logger? logger}) async {
-  if (!await isInstalled()) {
+  String? installedVersion = await version();
+
+  if (installedVersion == null) {
     throw BuildError(
       message:
           'Zig is not installed or not in PATH.\n'
@@ -41,7 +38,6 @@ Future<void> ensureInstalled({Logger? logger}) async {
     );
   }
 
-  String? installedVersion = await version();
   logger?.info('Using Zig $installedVersion');
 }
 
