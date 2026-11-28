@@ -1,5 +1,6 @@
 import 'package:code_assets/code_assets.dart';
 import 'package:native_toolchain_zig/native_toolchain_zig.dart';
+import 'package:native_toolchain_zig/src/code_config_mapping.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -123,6 +124,102 @@ void main() {
           dynamicLinkMode,
         );
         expect(target.triple, equals('x86_64-windows-gnu'));
+      });
+
+      test('formats iOS device and simulator triples', () {
+        Target device = Target.from(
+          Architecture.arm64,
+          OS.iOS,
+          dynamicLinkMode,
+          iOSTarget: IOSSdk.iPhoneOS,
+        );
+        Target armSim = Target.from(
+          Architecture.arm64,
+          OS.iOS,
+          dynamicLinkMode,
+          iOSTarget: IOSSdk.iPhoneSimulator,
+        );
+        Target x64Sim = Target.from(
+          Architecture.x64,
+          OS.iOS,
+          dynamicLinkMode,
+          iOSTarget: IOSSdk.iPhoneSimulator,
+        );
+
+        expect(device.triple, equals('aarch64-ios'));
+        expect(armSim.triple, equals('aarch64-ios-simulator'));
+        expect(x64Sim.triple, equals('x86_64-ios-simulator'));
+      });
+
+      test('maps additional supported Linux, Windows, and Android targets', () {
+        expect(
+          Target.from(Architecture.arm, OS.linux, dynamicLinkMode).triple,
+          equals('arm-linux-gnueabihf'),
+        );
+        expect(
+          Target.from(Architecture.ia32, OS.linux, dynamicLinkMode).triple,
+          equals('x86-linux-gnu'),
+        );
+        expect(
+          Target.from(Architecture.riscv32, OS.linux, dynamicLinkMode).triple,
+          equals('riscv32-linux-gnu'),
+        );
+        expect(
+          Target.from(Architecture.riscv64, OS.linux, dynamicLinkMode).triple,
+          equals('riscv64-linux-gnu'),
+        );
+        expect(
+          Target.from(Architecture.ia32, OS.windows, dynamicLinkMode).triple,
+          equals('x86-windows-gnu'),
+        );
+        expect(
+          Target.from(Architecture.ia32, OS.android, dynamicLinkMode).triple,
+          equals('x86-linux-android'),
+        );
+        expect(
+          Target.from(Architecture.riscv64, OS.android, dynamicLinkMode).triple,
+          equals('riscv64-linux-android'),
+        );
+      });
+    });
+
+    group('tryFrom and tryMapOsAndArch', () {
+      test('returns null for unsupported targets without throwing', () {
+        expect(tryMapOsAndArch(OS.fuchsia, Architecture.arm64), isNull);
+        expect(tryMapOsAndArch(OS.macOS, Architecture.ia32), isNull);
+        expect(tryMapOsAndArch(OS.iOS, Architecture.arm64e), isNull);
+        expect(
+          tryMapOsAndArch(OS.iOS, Architecture.x64, IOSSdk.iPhoneOS),
+          isNull,
+        );
+        expect(
+          Target.tryFrom(Architecture.arm64, OS.fuchsia, dynamicLinkMode),
+          isNull,
+        );
+      });
+
+      test('mapOsAndArch throws UnsupportedError for unsupported targets', () {
+        expect(
+          () => mapOsAndArch(OS.fuchsia, Architecture.arm64),
+          throwsUnsupportedError,
+        );
+        expect(
+          () => mapOsAndArch(OS.iOS, Architecture.x64, IOSSdk.iPhoneOS),
+          throwsUnsupportedError,
+        );
+      });
+
+      test('returns Target for supported combinations', () {
+        Target? target = Target.tryFrom(
+          Architecture.arm64,
+          OS.iOS,
+          staticLinkMode,
+          iOSTarget: IOSSdk.iPhoneSimulator,
+        );
+
+        expect(target, isNotNull);
+        expect(target!.triple, equals('aarch64-ios-simulator'));
+        expect(target.libraryFileName('mylib'), equals('libmylib.a'));
       });
     });
 

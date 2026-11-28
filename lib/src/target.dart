@@ -42,8 +42,30 @@ final class Target {
   /// Creates a [Target] from Dart's [OS] and [Architecture].
   ///
   /// Throws [UnsupportedError] if the platform is not supported.
-  factory from(Architecture arch, OS os, LinkMode linkMode) {
-    var (archStr, osStr, abiStr) = mapOsAndArch(os, arch);
+  factory from(
+    Architecture arch,
+    OS os,
+    LinkMode linkMode, {
+    IOSSdk? iOSTarget,
+  }) {
+    var (archStr, osStr, abiStr) = mapOsAndArch(os, arch, iOSTarget);
+    return Target(arch: archStr, os: osStr, abi: abiStr, linkMode: linkMode);
+  }
+
+  /// Creates a [Target] from Dart's [OS] and [Architecture], or returns `null`
+  /// if the platform is not supported.
+  static Target? tryFrom(
+    Architecture arch,
+    OS os,
+    LinkMode linkMode, {
+    IOSSdk? iOSTarget,
+  }) {
+    (String, String, String?)? mapped = tryMapOsAndArch(os, arch, iOSTarget);
+    if (mapped == null) {
+      return null;
+    }
+
+    var (archStr, osStr, abiStr) = mapped;
     return Target(arch: archStr, os: osStr, abi: abiStr, linkMode: linkMode);
   }
 
