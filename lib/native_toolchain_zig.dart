@@ -20,7 +20,7 @@
 ///
 /// {@example /example/cimport/lib/cimport.dart#callback-lifetime}
 ///
-/// Zig 0.15.2 and 0.16.0 are covered by the compatibility checks.
+/// Zig 0.15.2, 0.16.0, and 0.17.1 are covered by the compatibility checks.
 library;
 
 import 'src/bindings_generator.dart'

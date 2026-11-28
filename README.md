@@ -16,7 +16,7 @@ C header for your exported Zig functions.
 
 - Dart SDK **3.13.0 or later**, within the Dart 3 release series.
 - [Zig][zig_download] installed and available as `zig` on `PATH`.
-  CI covers **Zig 0.15.2 and 0.16.0**.
+  CI covers **Zig 0.15.2, 0.16.0, and 0.17.1**.
 
 ### Installation
 
@@ -213,7 +213,7 @@ from `example/math/zig` for the math tests, and `zig build` from
 `example/dart_api/zig` to build its native library. Run the example commands
 above sequentially when validating their build hooks.
 
-CI runs the checks on Zig 0.15.2 and 0.16.0. Its Dart test command is
+CI runs the checks on Zig 0.15.2, 0.16.0, and 0.17.1. Its Dart test command is
 `dart test -P ci`, which excludes tests tagged `fails-on-ci`; use `dart test`
 locally for the unfiltered suite.
 

@@ -2,11 +2,15 @@
 
 ## Header discovery
 
-The generator translates `@cImport` include blocks and resolves translated C
-types used by exported Zig declarations. Header discovery checks the source
-file's directory, its `include/` subdirectory, and a sibling `include/`
-directory. Configure include paths and libc linkage in `build.zig` separately
-for the native build, as shown in [the cImport example](../example/cimport).
+The generator supports C headers imported either through `b.addTranslateC`
+module imports (`@import("c")`, required on Zig 0.17+ and also supported on
+Zig 0.15/0.16) or legacy `@cImport` include blocks (Zig 0.15/0.16). For
+`b.addTranslateC`, the generator resolves translated C modules directly from
+`build.zig`, including their configured include paths and libc settings. For
+`@cImport`, header discovery checks the source file's directory, its `include/`
+subdirectory, and a sibling `include/` directory. Configure include paths and
+libc linkage in `build.zig` separately for the native build, as shown in
+[the cImport example](../example/cimport).
 
 ## Libc configuration
 
