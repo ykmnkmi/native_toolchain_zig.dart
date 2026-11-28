@@ -75,12 +75,18 @@ final class Target {
     };
   }
 
-  /// The library file extension for this target.
+  /// The library file extension for this target and [linkMode].
   String get libraryExtension {
-    return switch (os) {
-      'windows' => '.dll',
-      'macos' || 'ios' => '.dylib',
-      _ => '.so',
+    return switch (linkMode) {
+      StaticLinking() => switch (os) {
+        'windows' => '.lib',
+        _ => '.a',
+      },
+      _ => switch (os) {
+        'windows' => '.dll',
+        'macos' || 'ios' => '.dylib',
+        _ => '.so',
+      },
     };
   }
 
@@ -91,12 +97,8 @@ final class Target {
     return abi == null ? '$arch-$os' : '$arch-$os-$abi';
   }
 
-  /// Returns the expected library file name for this target.
+  /// Returns the expected library file name for this target and [linkMode].
   String libraryFileName(String name) {
-    return switch (os) {
-      'windows' => '$name.dll',
-      'macos' || 'ios' => 'lib$name.dylib',
-      _ => 'lib$name.so',
-    };
+    return '$libraryPrefix$name$libraryExtension';
   }
 }
